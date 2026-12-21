@@ -1,0 +1,71 @@
+.phone-bulk {
+  margin-bottom: 14px;
+}
+
+.phone-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+  margin: 10px 0;
+}
+
+.phone-bulk textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+
+.phone-bulk-summary {
+  margin: 12px 0 8px;
+  font-weight: 800;
+}
+
+.phone-bulk-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 0;
+  border-top: 1px solid #e5e7eb;
+}
+
+.phone-bulk-check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.phone-bulk-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.phone-bulk-name {
+  font-weight: 800;
+}
+
+.phone-bulk-tel {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.phone-bulk-person {
+  margin-top: 4px;
+  font-weight: 700;
+}
+
+.phone-bulk select {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.phone-bulk [data-bulk-save] {
+  margin-top: 12px;
+}
