@@ -76,6 +76,88 @@
   border-radius: 8px !important;
 }
 
+.phone-intl-picked {
+  flex: 1 1 100%;
+  direction: rtl;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 800;
+  color: #14532d;
+}
+
+.phone-intl-ios-hint {
+  flex: 1 1 100%;
+  direction: rtl;
+  text-align: right;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #1f2937;
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.phone-contact-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(17, 24, 39, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.phone-contact-sheet-card {
+  width: min(520px, 100%);
+  max-height: 72vh;
+  overflow: auto;
+  background: #fff;
+  border-radius: 16px 16px 0 0;
+  padding: 12px 12px 20px;
+  direction: rtl;
+}
+
+.phone-contact-sheet-title {
+  font-size: 16px;
+  font-weight: 800;
+  margin: 4px 4px 8px;
+  text-align: right;
+}
+
+.phone-contact-choice {
+  display: block;
+  width: 100%;
+  text-align: right;
+  padding: 12px 10px;
+  border: 0;
+  border-bottom: 1px solid #e5e7eb;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.phone-contact-sheet-more {
+  font-size: 12px;
+  color: #6b7280;
+  padding: 8px 4px;
+  text-align: right;
+}
+
+.phone-contact-sheet-cancel {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  background: #111827;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+}
+
 @media (max-width: 420px) {
   .phone-intl {
     flex-wrap: wrap;

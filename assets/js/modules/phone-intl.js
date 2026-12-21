@@ -179,66 +179,142 @@
     }
   }
 
-  function extractTelsFromVcf(text) {
-    var raw = String(text || "");
+  function unfoldVcf(text) {
+    return String(text || "")
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .replace(/\n[ \t]/g, "");
+  }
+
+  function decodeVcfValue(value) {
+    return String(value || "")
+      .replace(/\\n/gi, " ")
+      .replace(/\\,/g, ",")
+      .replace(/\\;/g, ";")
+      .replace(/\\\\/g, "\\")
+      .trim();
+  }
+
+  function nameFromVcfCard(card) {
+    var fn = /(?:^|\n)FN(?:;[^:]*)?:([^\n]+)/i.exec(card);
+    if (fn) return decodeVcfValue(fn[1]).replace(/\s+/g, " ").trim();
+    var n = /(?:^|\n)N(?:;[^:]*)?:([^\n]+)/i.exec(card);
+    if (!n) return "";
+    var parts = decodeVcfValue(n[1]).split(";");
+    var given = String(parts[1] || "").trim();
+    var family = String(parts[0] || "").trim();
+    return (given + " " + family).replace(/\s+/g, " ").trim();
+  }
+
+  function telsFromVcfCard(card) {
     var tels = [];
-    var re = /^TEL(?:;[^:]*)?:(.+)$/gim;
+    var re = /(?:^|\n)(?:item\d+\.)?TEL(?:;[^:]*)?:([^\n]+)/gi;
     var m;
-    while ((m = re.exec(raw))) {
-      var n = String(m[1] || "")
-        .replace(/\\,/g, ",")
-        .replace(/\s+/g, "")
-        .trim();
-      if (n) tels.push(n);
-    }
-    var re2 = /^item\d+\.TEL(?:;[^:]*)?:(.+)$/gim;
-    while ((m = re2.exec(raw))) {
-      var n2 = String(m[1] || "")
-        .replace(/\s+/g, "")
-        .trim();
-      if (n2) tels.push(n2);
+    while ((m = re.exec(card))) {
+      var n = decodeVcfValue(m[1]).replace(/\s+/g, "");
+      if (n && /\d{7,}/.test(n)) tels.push(n);
     }
     return tels;
   }
 
-  function extractTelsFromCsv(text) {
+  function extractContactsFromVcf(text) {
+    var raw = unfoldVcf(text);
+    var chunks = raw.split(/BEGIN:VCARD/i);
+    var out = [];
+    for (var i = 0; i < chunks.length; i++) {
+      var card = chunks[i];
+      if (!/TEL/i.test(card)) continue;
+      var name = nameFromVcfCard(card);
+      var tels = telsFromVcfCard(card);
+      for (var t = 0; t < tels.length; t++) out.push({ name: name, tel: tels[t] });
+    }
+    return out;
+  }
+
+  function extractTelsFromVcf(text) {
+    var contacts = extractContactsFromVcf(text);
+    var tels = [];
+    for (var i = 0; i < contacts.length; i++) tels.push(contacts[i].tel);
+    return tels;
+  }
+
+  function splitCsvRow(line) {
+    return String(line || "").match(/("([^"]|"")*"|[^,;\t]*)/g) || String(line || "").split(/,|;|\t/);
+  }
+
+  function csvCell(cols, index) {
+    return String(cols[index] || "")
+      .replace(/^"|"$/g, "")
+      .replace(/""/g, '"')
+      .trim();
+  }
+
+  function extractContactsFromCsv(text) {
     var lines = String(text || "").split(/\r?\n/).filter(Boolean);
     if (lines.length < 2) return [];
-    var header = lines[0].split(/,|;|\t/).map(function (h) {
-      return String(h || "")
-        .replace(/^"|"$/g, "")
-        .trim()
-        .toLowerCase();
+    var header = splitCsvRow(lines[0]).map(function (h) {
+      return csvCell([h], 0).toLowerCase();
     });
     var phoneIdx = [];
+    var nameIdx = [];
     for (var i = 0; i < header.length; i++) {
       if (/phone|mobile|tel|جوال|هاتف|موبايل/.test(header[i])) phoneIdx.push(i);
+      if (/name|first|last|اسم|الاسم/.test(header[i]) && !/phone|جوال|هاتف/.test(header[i])) nameIdx.push(i);
     }
     if (!phoneIdx.length) return [];
     var out = [];
-    for (var r = 1; r < Math.min(lines.length, 200); r++) {
-      var cols = lines[r].match(/("([^"]|"")*"|[^,;\t]+)/g) || lines[r].split(/,|;|\t/);
+    for (var r = 1; r < Math.min(lines.length, 400); r++) {
+      var cols = splitCsvRow(lines[r]);
+      var nameParts = [];
+      for (var n = 0; n < nameIdx.length; n++) {
+        var bit = csvCell(cols, nameIdx[n]);
+        if (bit) nameParts.push(bit);
+      }
+      var name = nameParts.join(" ").replace(/\s+/g, " ").trim();
       for (var p = 0; p < phoneIdx.length; p++) {
-        var cell = String(cols[phoneIdx[p]] || "")
-          .replace(/^"|"$/g, "")
-          .replace(/""/g, '"')
-          .trim();
-        if (cell && /\d{7,}/.test(cell)) out.push(cell);
+        var cell = csvCell(cols, phoneIdx[p]);
+        if (cell && /\d{7,}/.test(cell)) out.push({ name: name, tel: cell });
       }
     }
     return out;
   }
 
-  function uniquePhones(list) {
+  function extractTelsFromCsv(text) {
+    var contacts = extractContactsFromCsv(text);
+    var tels = [];
+    for (var i = 0; i < contacts.length; i++) tels.push(contacts[i].tel);
+    return tels;
+  }
+
+  function asContact(item) {
+    if (item && typeof item === "object") {
+      return {
+        name: String(item.name || "").replace(/\s+/g, " ").trim(),
+        tel: String(item.tel || item.phone || ""),
+      };
+    }
+    return { name: "", tel: String(item || "") };
+  }
+
+  function uniqueContacts(list) {
     var seen = {};
     var out = [];
-    for (var i = 0; i < list.length; i++) {
-      var e164 = canonicalizePhone(list[i]);
-      var key = e164 || digitsOnly(list[i]);
+    for (var i = 0; i < (list || []).length; i++) {
+      var item = asContact(list[i]);
+      var e164 = canonicalizePhone(item.tel);
+      var key = e164 || digitsOnly(item.tel);
       if (!key || seen[key]) continue;
       seen[key] = 1;
-      out.push(list[i]);
+      item.tel = e164 || item.tel;
+      out.push(item);
     }
+    return out;
+  }
+
+  function uniquePhones(list) {
+    var contacts = uniqueContacts(list);
+    var out = [];
+    for (var i = 0; i < contacts.length; i++) out.push(contacts[i].tel);
     return out;
   }
 
@@ -254,43 +330,140 @@
     } catch (e) {}
   }
 
-  function pickFromList(phones, onPick) {
-    var list = uniquePhones(phones || []);
+  function showPickedContact(wrap, contact) {
+    if (!wrap) return;
+    var el = wrap.querySelector("[data-phone-picked]");
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "phone-intl-picked";
+      el.setAttribute("data-phone-picked", "1");
+      wrap.appendChild(el);
+    }
+    var name = contact && contact.name ? contact.name : "";
+    el.textContent = name ? "جهة الاتصال: " + name : "";
+    el.hidden = !name;
+  }
+
+  function closeContactSheet() {
+    var sheet = document.querySelector("[data-phone-contact-sheet]");
+    if (sheet) sheet.remove();
+  }
+
+  function pickFromList(items, onPick) {
+    var list = uniqueContacts(items || []);
     if (!list.length) {
-      window.alert("لم يُعثر على رقم جوال في الملف أو جهة الاتصال.");
+      window.alert("لم يُعثر على رقم جوال في جهة الاتصال.");
       return;
     }
     if (list.length === 1) {
       onPick(list[0]);
       return;
     }
-    var msg = "اختر رقمًا (اكتب الرقم من 1 إلى " + list.length + "):\n\n";
-    for (var i = 0; i < Math.min(list.length, 12); i++) {
-      msg += i + 1 + ") " + list[i] + "\n";
+    closeContactSheet();
+    var sheet = document.createElement("div");
+    sheet.className = "phone-contact-sheet";
+    sheet.setAttribute("data-phone-contact-sheet", "1");
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("aria-modal", "true");
+    sheet.setAttribute("aria-label", "اختر جهة الاتصال");
+    var card = document.createElement("div");
+    card.className = "phone-contact-sheet-card";
+    var title = document.createElement("div");
+    title.className = "phone-contact-sheet-title";
+    title.textContent = "اختر الاسم";
+    card.appendChild(title);
+    var shown = Math.min(list.length, 80);
+    for (var i = 0; i < shown; i++) {
+      (function (item) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "phone-contact-choice";
+        var label = item.name ? item.name : "بدون اسم";
+        var nameEl = document.createElement("span");
+        nameEl.textContent = label;
+        var telEl = document.createElement("span");
+        telEl.dir = "ltr";
+        telEl.textContent = item.tel;
+        btn.appendChild(nameEl);
+        btn.appendChild(document.createTextNode(" — "));
+        btn.appendChild(telEl);
+        btn.addEventListener("click", function () {
+          closeContactSheet();
+          onPick(item);
+        });
+        card.appendChild(btn);
+      })(list[i]);
     }
-    var choice = window.prompt(msg, "1");
-    if (choice === null) return;
-    var idx = parseInt(String(choice).trim(), 10) - 1;
-    if (!(idx >= 0 && idx < list.length)) {
-      window.alert("اختيار غير صالح.");
-      return;
+    if (list.length > shown) {
+      var more = document.createElement("div");
+      more.className = "phone-contact-sheet-more";
+      more.textContent = "يظهر أول " + shown + " اسم. ابحث في الملف إن لم تجد الشخص.";
+      card.appendChild(more);
     }
-    onPick(list[idx]);
+    var cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "phone-contact-sheet-cancel";
+    cancel.textContent = "إلغاء";
+    cancel.addEventListener("click", closeContactSheet);
+    card.appendChild(cancel);
+    sheet.appendChild(card);
+    sheet.addEventListener("click", function (ev) {
+      if (ev.target === sheet) closeContactSheet();
+    });
+    document.body.appendChild(sheet);
+  }
+
+  function isAppleTouch() {
+    var ua = navigator.userAgent || "";
+    if (/iP(hone|ad|od)/.test(ua)) return true;
+    return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+  }
+
+  function showIosContactHint(wrap) {
+    var hint = wrap.querySelector("[data-phone-ios-hint]");
+    if (!hint) {
+      hint = document.createElement("div");
+      hint.className = "phone-intl-ios-hint";
+      hint.setAttribute("data-phone-ios-hint", "1");
+      wrap.appendChild(hint);
+    }
+    hint.hidden = false;
+    hint.textContent =
+      "على الآيفون: اضغط خانة الرقم، ثم من فوق لوحة المفاتيح «تعبئة جهة اتصال»، ثم «جهة اتصال أخرى»، واختر الاسم. الرقم ينزل في الخانة.";
+    var inputEl = wrap.querySelector("[data-phone-national]");
+    if (inputEl) {
+      inputEl.setAttribute("type", "tel");
+      inputEl.setAttribute("autocomplete", "tel");
+      inputEl.focus();
+    }
   }
 
   async function pickFromDeviceContacts(wrap) {
     if (!contactsApiSupported()) {
+      if (isAppleTouch()) {
+        showIosContactHint(wrap);
+        return;
+      }
       window.alert(
-        "متصفحك لا يدعم اختيار الأسماء مباشرة (الماك/آيفون غالبًا).\nاستخدم زر «ملف جهات اتصال» بعد تصدير الأسماء من Contacts كـ vCard.",
+        "متصفحك لا يدعم اختيار الأسماء مباشرة. استخدم زر «ملف جهات اتصال» بعد تصدير الأسماء كـ vCard.",
       );
       return;
     }
     try {
       var selected = await navigator.contacts.select(["name", "tel"], { multiple: false });
       var contact = selected && selected[0] ? selected[0] : null;
+      var name =
+        contact && Array.isArray(contact.name) && contact.name[0]
+          ? String(contact.name[0])
+          : contact && typeof contact.name === "string"
+            ? contact.name
+            : "";
       var tels = contact && Array.isArray(contact.tel) ? contact.tel : [];
-      pickFromList(tels, function (raw) {
-        applyPhoneToWrap(wrap, raw);
+      var items = [];
+      for (var i = 0; i < tels.length; i++) items.push({ name: name, tel: tels[i] });
+      pickFromList(items, function (item) {
+        applyPhoneToWrap(wrap, item.tel);
+        showPickedContact(wrap, item);
       });
     } catch (err) {
       if (err && (err.name === "AbortError" || err.name === "NotAllowedError")) return;
@@ -311,14 +484,15 @@
       var reader = new FileReader();
       reader.onload = function () {
         var text = String(reader.result || "");
-        var name = String(file.name || "").toLowerCase();
-        var phones =
-          /\.csv$/i.test(name) || /text\/csv/i.test(file.type)
-            ? extractTelsFromCsv(text)
-            : extractTelsFromVcf(text);
-        if (!phones.length && /BEGIN:VCARD/i.test(text)) phones = extractTelsFromVcf(text);
-        pickFromList(phones, function (raw) {
-          applyPhoneToWrap(wrap, raw);
+        var fileName = String(file.name || "").toLowerCase();
+        var contacts =
+          /\.csv$/i.test(fileName) || /text\/csv/i.test(file.type)
+            ? extractContactsFromCsv(text)
+            : extractContactsFromVcf(text);
+        if (!contacts.length && /BEGIN:VCARD/i.test(text)) contacts = extractContactsFromVcf(text);
+        pickFromList(contacts, function (item) {
+          applyPhoneToWrap(wrap, item.tel);
+          showPickedContact(wrap, item);
         });
       };
       reader.onerror = function () {
@@ -337,10 +511,16 @@
     var btnNames = document.createElement("button");
     btnNames.type = "button";
     btnNames.className = "btn btn-outline btn-sm phone-intl-tool-btn";
-    btnNames.textContent = contactsApiSupported() ? "من الأسماء" : "من الأسماء (أندرويد)";
-    btnNames.title = contactsApiSupported()
-      ? "اختيار جهة اتصال من الجهاز"
-      : "متاح على أندرويد كروم — على الماك استخدم ملف جهات اتصال";
+    if (contactsApiSupported()) {
+      btnNames.textContent = "من الأسماء";
+      btnNames.title = "اختيار جهة اتصال من الجهاز مع الاسم";
+    } else if (isAppleTouch()) {
+      btnNames.textContent = "من جهات الاتصال";
+      btnNames.title = "اختيار اسم من جهات اتصال الآيفون";
+    } else {
+      btnNames.textContent = "من الأسماء (أندرويد)";
+      btnNames.title = "متاح على أندرويد كروم — على الماك استخدم ملف جهات اتصال";
+    }
     btnNames.addEventListener("click", function (ev) {
       ev.preventDefault();
       pickFromDeviceContacts(wrap);
@@ -349,7 +529,7 @@
     btnFile.type = "button";
     btnFile.className = "btn btn-outline btn-sm phone-intl-tool-btn";
     btnFile.textContent = "ملف جهات اتصال";
-    btnFile.title = "استيراد رقم من ملف vCard أو CSV (تصدير من Contacts على الماك)";
+    btnFile.title = "استيراد اسم ورقم من ملف vCard أو CSV";
     btnFile.addEventListener("click", function (ev) {
       ev.preventDefault();
       pickFromContactFile(wrap);
@@ -372,6 +552,9 @@
 
     // Always ensure options exist (fixes empty select if init raced).
     fillCountrySelect(selectEl, selectEl.value || DEFAULT_COUNTRY_ID);
+    inputEl.setAttribute("type", "tel");
+    inputEl.setAttribute("autocomplete", "tel");
+    inputEl.setAttribute("inputmode", "tel");
     syncPlaceholder();
     ensureContactTools(wrap);
 
@@ -379,6 +562,16 @@
     wrap.dataset.phoneIntlBound = "1";
 
     function scrubNational() {
+      var raw = String(inputEl.value || "");
+      var digits = digitsOnly(raw);
+      var current = getCountry(selectEl.value);
+      if (raw.indexOf("+") >= 0 || digits.indexOf("00") === 0 || digits.length > current.nationalLength) {
+        var parts = parsePhoneToParts(raw);
+        if (parts.countryId && parts.national && parts.countryId !== selectEl.value) {
+          selectEl.value = parts.countryId;
+          syncPlaceholder();
+        }
+      }
       var next = normalizeNational(inputEl.value || "", selectEl.value);
       if (String(inputEl.value || "") !== next) inputEl.value = next;
     }
@@ -462,7 +655,7 @@
         ? ""
         : '<div class="phone-intl-hint hint">' +
           (opts.hint ||
-            "اختر الدولة ثم الرقم، أو «من الأسماء» / «ملف جهات اتصال» (vCard من الماك).") +
+            "اختر الدولة ثم الرقم، أو «من جهات الاتصال» لترى الاسم مع الرقم.") +
           "</div>";
     return (
       '<div class="phone-intl" data-phone-intl="' +
@@ -471,11 +664,11 @@
       '<select data-phone-country aria-label="الدولة">' +
       countryOptionsHtml(countryId) +
       "</select>" +
-      "<input type=\"text\" data-phone-national " +
+      "<input type=\"tel\" data-phone-national " +
       nationalAttr +
       nationalName +
       nationalId +
-      ' inputmode="numeric" autocomplete="tel" dir="ltr" placeholder="' +
+      ' inputmode="tel" autocomplete="tel" dir="ltr" placeholder="' +
       country.placeholder +
       '" value="' +
       String(national).replace(/"/g, "&quot;") +
@@ -529,7 +722,7 @@
     inputEl.setAttribute("data-phone-national", "");
     inputEl.setAttribute("inputmode", "numeric");
     inputEl.setAttribute("dir", "ltr");
-    inputEl.type = "text";
+    inputEl.type = "tel";
     inputEl.removeAttribute("maxlength");
     parent.insertBefore(wrap, inputEl);
     wrap.appendChild(inputEl);
@@ -575,6 +768,9 @@
     bindAllIn: bindAllIn,
     readE164: readE164,
     normalizeMemberPhoneE164: normalizeMemberPhoneE164,
+    extractContactsFromVcf: extractContactsFromVcf,
+    extractContactsFromCsv: extractContactsFromCsv,
+    uniqueContacts: uniqueContacts,
     upgradeInput: upgradeInput,
     upgradeAllNamed: upgradeAllNamed,
   };
