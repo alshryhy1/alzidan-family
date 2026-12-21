@@ -8399,7 +8399,7 @@ on conflict (key) do update set
       desc:
         "جدول نبضات بدون اسم ولا جوال. التطبيق يعدّ من فتح التطبيق في آخر 3 دقائق. لا يعرض اتجاهات السلوك في النبض.",
       file: "../supabase/sql/COPY-ME-pulse-presence-v1.sql",
-      sql: `-- Pulse presence: anonymous foreground sessions.
+      sql: `-- Pulse presence: anonymous foreground sessions. One heartbeat signature.
 create table if not exists public.pulse_presence (
   session_id uuid primary key,
   last_seen timestamptz not null default now()
@@ -8410,21 +8410,29 @@ create index if not exists pulse_presence_last_seen_idx
   on public.pulse_presence (last_seen desc);
 alter table public.pulse_presence enable row level security;
 revoke all on table public.pulse_presence from public, anon, authenticated;
-
-create or replace function public.pulse_heartbeat_v1(p_session_id uuid)
+drop function if exists public.pulse_heartbeat_v1(uuid);
+drop function if exists public.pulse_heartbeat_v1(text);
+drop function if exists public.pulse_heartbeat_v1(text, text);
+create or replace function public.pulse_heartbeat_v1(p_session_id text, p_phone text default null)
 returns jsonb
 language plpgsql
 security definer
 set search_path = public
 as $fn$
 declare
+  v_sid uuid;
   v_online int := 0;
 begin
-  if p_session_id is null then
+  begin
+    v_sid := nullif(btrim(coalesce(p_session_id, '')), '')::uuid;
+  exception when invalid_text_representation then
+    return jsonb_build_object('ok', false, 'online', 0);
+  end;
+  if v_sid is null then
     return jsonb_build_object('ok', false, 'online', 0);
   end if;
   insert into public.pulse_presence (session_id, last_seen)
-  values (p_session_id, now())
+  values (v_sid, now())
   on conflict (session_id) do update
     set last_seen = now();
   delete from public.pulse_presence
@@ -8432,13 +8440,23 @@ begin
   select count(*)::int into v_online
   from public.pulse_presence
   where last_seen > now() - interval '3 minutes';
-  return jsonb_build_object('ok', true, 'online', v_online);
+  return jsonb_build_object('ok', true, 'online', coalesce(v_online, 0));
 end;
 $fn$;
-revoke all on function public.pulse_heartbeat_v1(uuid) from public;
-grant execute on function public.pulse_heartbeat_v1(uuid) to anon, authenticated;
+revoke all on function public.pulse_heartbeat_v1(text, text) from public;
+grant execute on function public.pulse_heartbeat_v1(text, text) to anon, authenticated;
 `,
       order: 56,
+    },
+    {
+      id: "maint.pulse_heartbeat_unambiguous_v1",
+      title: "نبض: توحيد نبضة المتواجدين (إصلاح التعارض)",
+      desc:
+        "دالتان بنفس الاسم منعتا العدّ (PGRST203). بطاقة واحدة بلا اسم ولا جوال. شغّلها ثم اسحب شاشة النبض في التطبيق.",
+      file: "../supabase/sql/COPY-ME-pulse-heartbeat-unambiguous-v1.sql",
+      sequential: true,
+      liveDetect: false,
+      order: 56.012,
     },
     {
       id: "maint.pulse_online_count_v1",
