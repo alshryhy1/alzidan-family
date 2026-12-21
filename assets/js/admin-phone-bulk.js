@@ -428,7 +428,7 @@
     card.setAttribute("data-phone-bulk", "1");
     card.innerHTML =
       '<div class="section-title" style="font-size:18px;margin-bottom:6px;">جوالات بلا رقم</div>' +
-      '<div class="hint">صدّر قروب واتساب بدون وسائط، أو استورد جهات الاتصال، أو الصق الاسم والجوال. المطابقة التلقائية فقط إذا ظهر اسم الشخص واسم أبيه. الاسم المحفوظ بأبو فلان أو بغير الاسم الكامل يبقى للمراجعة اليدوية، حتى تختار الشخص الذي تعرفه. يظهر الجوال السعودي الذي له اسم. الرقم بلا اسم والجوال غير السعودي يُستبعدان. يمكن البحث بالاسم. الجوال المحفوظ لا يتغير إلا إذا اخترت الاستبدال.</div>' +
+      '<div class="hint">صدّر قروب واتساب بدون وسائط، أو استورد جهات الاتصال، أو الصق الاسم والجوال. تظهر كل الأسماء مع أرقامها. المطابقة التلقائية فقط إذا ظهر اسم الشخص واسم أبيه. إذا عرفت صاحب الرقم، مثل أبو فهد، اضغط أضف ثم ابحث عن اسمه في الشجرة وأضف الرقم له فقط. اسم جهة الاتصال لا يُحفظ مكان اسم الشخص. الرقم بلا اسم والجوال غير السعودي يُستبعدان. الجوال المحفوظ لا يتغير إلا إذا اخترت الاستبدال.</div>' +
       '<div class="phone-bulk-actions">' +
       '<label class="field"><span>نطاق المطابقة</span><select data-bulk-scope><option value="branch">الفرع المحدد أعلاه</option><option value="all">كل الفروع</option></select></label>' +
       '<button type="button" class="btn btn-primary btn-sm" data-bulk-whatsapp>تصدير قروب واتساب</button>' +
@@ -445,7 +445,7 @@
 
     var statusEl = card.querySelector("[data-bulk-status]");
     var reviewEl = card.querySelector("[data-bulk-review]");
-    var state = { rows: [], people: [], manualIndex: 0, manualQuery: "", nameQuery: "" };
+    var state = { rows: [], people: [], searchPeople: [], assignId: "", assignQuery: "", assignReplace: false, assignOriginal: null, nameQuery: "" };
 
     function visibleRows() {
       var query = tokensOf(state.nameQuery);
@@ -460,29 +460,29 @@
       });
     }
 
-    function manualRows() {
-      return visibleRows().filter(function (row) {
-        return row.e164 && (row.status === "none" || row.status === "many") && !row.saved && !row.skipped;
-      });
-    }
-
     function livingPeople() {
-      return state.people.filter(function (person) {
+      var source = state.searchPeople.length ? state.searchPeople : state.people;
+      return source.filter(function (person) {
         return person && !person.deceased;
       });
     }
 
     function peopleMatching(query) {
       var tokens = tokensOf(query);
-      var people = livingPeople();
-      if (!tokens.length) return people.slice(0, 40);
-      return people.filter(function (person) {
+      if (!tokens.length) return [];
+      return livingPeople().filter(function (person) {
         var labelTokens = tokensOf(personLabel(person) + " " + person.path + " " + (person.parentName || ""));
         for (var i = 0; i < tokens.length; i++) {
           if (!containsToken(labelTokens, tokens[i])) return false;
         }
         return true;
       }).slice(0, 40);
+    }
+
+    function rowById(id) {
+      return state.rows.find(function (row) {
+        return row.id === id;
+      }) || null;
     }
 
     function setStatus(text) {
@@ -501,10 +501,11 @@
         return;
       }
       var shown = visibleRows();
-      var queue = manualRows();
-      if (state.manualIndex >= queue.length) state.manualIndex = Math.max(0, queue.length - 1);
       var clearCount = shown.filter(function (row) {
-        return row.status === "clear";
+        return row.status === "clear" && !row.saved;
+      }).length;
+      var addedCount = rows.filter(function (row) {
+        return row.saved;
       }).length;
       var excludedCount = rows.filter(function (row) {
         return row.status === "excluded" || row.status === "bad_phone" || row.status === "no_phone";
@@ -514,56 +515,52 @@
         shown.length +
         " — تطابق الاسم والأب: " +
         clearCount +
-        " — للمراجعة اليدوية: " +
-        queue.length +
+        " — أُضيف: " +
+        addedCount +
         " — مستبعد: " +
         excludedCount +
         "</div>" +
-        '<label class="field"><span>بحث بالاسم</span>' +
+        '<label class="field"><span>بحث في الأسماء والأرقام</span>' +
         '<input type="search" data-bulk-name-search value="' +
         escapeHtml(state.nameQuery) +
         '" placeholder="اكتب اسم جهة الاتصال" /></label>';
       rows.forEach(function (row, index) {
         if (shown.indexOf(row) < 0) return;
-        if (row.status === "none" || row.status === "many") return;
-        var personText = row.person ? personLabel(row.person) : "—";
+        var personText = row.saved && row.person ? "أُضيف الرقم إلى " + personLabel(row.person) : row.person && row.status === "clear" ? personLabel(row.person) : "";
         html += '<div class="phone-bulk-row" data-bulk-row="' + index + '">';
-        html +=
-          '<label class="phone-bulk-check"><input type="checkbox" data-bulk-check ' +
-          (row.checked ? "checked" : "") +
-          (row.person && row.e164 && row.status !== "bad_phone" ? "" : " disabled") +
-          " /> حفظ</label>";
+        if (row.status === "clear" && row.person && !row.saved) {
+          html +=
+            '<label class="phone-bulk-check"><input type="checkbox" data-bulk-check ' +
+            (row.checked ? "checked" : "") +
+            " /> حفظ</label>";
+        }
         html += '<div class="phone-bulk-main"><div class="phone-bulk-name">' + escapeHtml(row.contactName || "بدون اسم") + "</div>";
         html += '<div class="phone-bulk-tel" dir="ltr">' + escapeHtml(row.e164 || row.tel) + "</div>";
-        html += '<div class="hint">' + escapeHtml(row.note || "") + "</div>";
-        html += '<div class="phone-bulk-person">' + escapeHtml(personText) + "</div>";
-        if (row.person && row.person.phone) {
+        if (row.note) html += '<div class="hint">' + escapeHtml(row.note) + "</div>";
+        if (personText) html += '<div class="phone-bulk-person">' + escapeHtml(personText) + "</div>";
+        if (row.status === "clear" && row.person && row.person.phone && !row.saved) {
           html +=
             '<label class="phone-bulk-check"><input type="checkbox" data-bulk-replace ' +
             (row.replace ? "checked" : "") +
             " /> استبدال الجوال الحالي</label>";
         }
-        html += "</div></div>";
-      });
-      if (clearCount) {
-        html += '<button type="button" class="btn btn-primary" data-bulk-save>حفظ المتطابق</button>';
-      }
-      if (queue.length) {
-        var current = queue[state.manualIndex];
-        var matches = peopleMatching(state.manualQuery);
-        html += '<div class="phone-bulk-manual" data-bulk-manual>';
-        html +=
-          '<div class="phone-bulk-summary">مراجعة يدوية ' +
-          (state.manualIndex + 1) +
-          " من " +
-          queue.length +
-          "</div>";
-        html += '<div class="phone-bulk-name">' + escapeHtml(current.contactName || "بدون اسم") + "</div>";
-        html += '<div class="phone-bulk-tel" dir="ltr">' + escapeHtml(current.e164 || current.tel) + "</div>";
-        html += '<div class="hint">' + escapeHtml(current.note || "") + "</div>";
-        if (current.status === "many" && current.candidates && current.candidates.length) {
-          html += '<div class="hint">مرشحون بنفس الاسم والأب:</div><div class="phone-bulk-choices">';
-          current.candidates.forEach(function (person) {
+        if (!row.saved) {
+          html += '<button type="button" class="btn btn-outline btn-sm phone-bulk-add" data-bulk-add="' + escapeHtml(row.id) + '">أضف</button>';
+        }
+        if (state.assignId === row.id) {
+          var matches = peopleMatching(state.assignQuery);
+          html += '<div class="phone-bulk-assign" data-bulk-assign-box>';
+          html +=
+            '<label class="field"><span>ابحث عن الشخص</span>' +
+            '<input type="search" data-bulk-person-search value="' +
+            escapeHtml(state.assignQuery) +
+            '" placeholder="مثال: حجي عتيق" /></label>';
+          html += '<div class="hint">يُحفظ الرقم فقط للشخص الذي تختاره. اسم جهة الاتصال لا يتغير.</div>';
+          html += '<div class="phone-bulk-choices">';
+          if (state.assignQuery && !matches.length) {
+            html += '<div class="hint">لا يوجد شخص بهذا الاسم.</div>';
+          }
+          matches.forEach(function (person) {
             html +=
               '<button type="button" class="btn btn-outline btn-sm" data-bulk-choose="' +
               person.rowId +
@@ -573,41 +570,24 @@
               "</button>";
           });
           html += "</div>";
+          if (row.person && row.person.phone && row.person.phone !== row.e164) {
+            html +=
+              '<label class="phone-bulk-check"><input type="checkbox" data-bulk-assign-replace ' +
+              (state.assignReplace ? "checked" : "") +
+              " /> استبدال الجوال الحالي</label>";
+            html += '<button type="button" class="btn btn-primary btn-sm" data-bulk-assign-save>أضف الرقم لهذا الشخص</button>';
+          }
+          html += '<button type="button" class="btn btn-outline btn-sm" data-bulk-assign-cancel>رجوع للأرقام</button>';
+          html += "</div>";
         }
-        html +=
-          '<label class="field"><span>ابحث عن الشخص ثم اختره</span>' +
-          '<input type="search" data-bulk-search value="' +
-          escapeHtml(state.manualQuery) +
-          '" placeholder="اسم الشخص أو اسم الأب" /></label>';
-        html += '<div class="phone-bulk-choices">';
-        if (!matches.length) {
-          html += '<div class="hint">لا يوجد اسم مطابق للبحث.</div>';
-        }
-        matches.forEach(function (person) {
-          html +=
-            '<button type="button" class="btn btn-outline btn-sm" data-bulk-choose="' +
-            person.rowId +
-            '">' +
-            escapeHtml(personLabel(person)) +
-            (person.phone ? " — لديه جوال" : "") +
-            "</button>";
-        });
-        html += "</div>";
-        if (current.person && current.person.phone) {
-          html +=
-            '<label class="phone-bulk-check"><input type="checkbox" data-bulk-manual-replace ' +
-            (current.replace ? "checked" : "") +
-            " /> استبدال الجوال الحالي</label>";
-        }
-        html += '<div class="phone-bulk-actions">';
-        html += '<button type="button" class="btn btn-outline btn-sm" data-bulk-prev' + (state.manualIndex <= 0 ? " disabled" : "") + ">السابق</button>";
-        html += '<button type="button" class="btn btn-outline btn-sm" data-bulk-skip>تخطي</button>';
-        html += '<button type="button" class="btn btn-primary btn-sm" data-bulk-assign' + (current.person ? "" : " disabled") + ">حفظ لهذا الشخص</button>";
         html += "</div></div>";
-      } else if (rows.some(function (row) { return row.saved || row.skipped; })) {
-        html += '<div class="hint">انتهت المراجعة اليدوية.</div>';
+      });
+      if (clearCount) {
+        html += '<button type="button" class="btn btn-primary" data-bulk-save>حفظ المتطابق</button>';
       }
+      var scrollY = window.scrollY;
       reviewEl.innerHTML = html;
+      window.scrollTo(0, scrollY);
 
       reviewEl.querySelectorAll("[data-bulk-row]").forEach(function (rowEl) {
         var index = Number(rowEl.getAttribute("data-bulk-row"));
@@ -638,7 +618,6 @@
       if (nameSearch) {
         nameSearch.addEventListener("input", function () {
           state.nameQuery = nameSearch.value;
-          state.manualIndex = 0;
           renderReview();
           var again = reviewEl.querySelector("[data-bulk-name-search]");
           if (again) {
@@ -648,12 +627,31 @@
           }
         });
       }
-      var search = reviewEl.querySelector("[data-bulk-search]");
-      if (search) {
-        search.addEventListener("input", function () {
-          state.manualQuery = search.value;
+      reviewEl.querySelectorAll("[data-bulk-add]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          state.assignId = button.getAttribute("data-bulk-add") || "";
+          state.assignQuery = "";
+          state.assignReplace = false;
+          var row = rowById(state.assignId);
+          if (row) {
+            state.assignOriginal = row.person;
+            row.person = null;
+            row.replace = false;
+          }
           renderReview();
-          var again = reviewEl.querySelector("[data-bulk-search]");
+          var search = reviewEl.querySelector("[data-bulk-person-search]");
+          if (search) search.focus();
+        });
+      });
+      var personSearch = reviewEl.querySelector("[data-bulk-person-search]");
+      if (personSearch) {
+        personSearch.addEventListener("input", function () {
+          state.assignQuery = personSearch.value;
+          state.assignReplace = false;
+          var row = rowById(state.assignId);
+          if (row && row.status !== "clear") row.person = null;
+          renderReview();
+          var again = reviewEl.querySelector("[data-bulk-person-search]");
           if (again) {
             again.focus();
             var end = again.value.length;
@@ -663,54 +661,48 @@
       }
       reviewEl.querySelectorAll("[data-bulk-choose]").forEach(function (button) {
         button.addEventListener("click", function () {
-          var queueNow = manualRows();
-          var row = queueNow[state.manualIndex];
+          var row = rowById(state.assignId);
           if (!row) return;
           var id = Number(button.getAttribute("data-bulk-choose") || 0);
-          var person = state.people.find(function (item) {
+          var person = livingPeople().find(function (item) {
             return item.rowId === id;
           });
           row.person = person || null;
           row.replace = false;
-          row.note = person ? (person.phone ? "لديه جوال: " + person.phone : "اختير يدويًا") : row.note;
-          renderReview();
+          state.assignReplace = false;
+          if (person && person.phone && person.phone !== row.e164) {
+            row.note = "هذا الشخص لديه جوال. اختر الاستبدال إن أردت إضافة هذا الرقم.";
+            renderReview();
+            return;
+          }
+          assignRow(row, button);
         });
       });
-      var manualReplace = reviewEl.querySelector("[data-bulk-manual-replace]");
-      if (manualReplace) {
-        manualReplace.addEventListener("change", function () {
-          var row = manualRows()[state.manualIndex];
-          if (row) row.replace = !!manualReplace.checked;
+      var assignReplace = reviewEl.querySelector("[data-bulk-assign-replace]");
+      if (assignReplace) {
+        assignReplace.addEventListener("change", function () {
+          state.assignReplace = !!assignReplace.checked;
+          var row = rowById(state.assignId);
+          if (row) row.replace = state.assignReplace;
         });
       }
-      var prevBtn = reviewEl.querySelector("[data-bulk-prev]");
-      if (prevBtn) {
-        prevBtn.addEventListener("click", function () {
-          if (state.manualIndex > 0) state.manualIndex -= 1;
-          state.manualQuery = "";
+      var assignSave = reviewEl.querySelector("[data-bulk-assign-save]");
+      if (assignSave) {
+        assignSave.addEventListener("click", function () {
+          var row = rowById(state.assignId);
+          if (row) assignRow(row, assignSave);
+        });
+      }
+      var assignCancel = reviewEl.querySelector("[data-bulk-assign-cancel]");
+      if (assignCancel) {
+        assignCancel.addEventListener("click", function () {
+          var row = rowById(state.assignId);
+          if (row && row.status === "clear") row.person = state.assignOriginal;
+          state.assignId = "";
+          state.assignQuery = "";
+          state.assignReplace = false;
+          state.assignOriginal = null;
           renderReview();
-        });
-      }
-      var skipBtn = reviewEl.querySelector("[data-bulk-skip]");
-      if (skipBtn) {
-        skipBtn.addEventListener("click", function () {
-          var queueNow = manualRows();
-          var row = queueNow[state.manualIndex];
-          if (row) {
-            row.skipped = true;
-            row.note = "تُرك بلا حفظ";
-          }
-          state.manualQuery = "";
-          if (state.manualIndex >= manualRows().length) {
-            state.manualIndex = Math.max(0, manualRows().length - 1);
-          }
-          renderReview();
-        });
-      }
-      var assignBtn = reviewEl.querySelector("[data-bulk-assign]");
-      if (assignBtn) {
-        assignBtn.addEventListener("click", function () {
-          assignCurrent(assignBtn);
         });
       }
     }
@@ -718,9 +710,11 @@
     async function runMatch(contacts) {
       if (demo && Array.isArray(demo.people)) {
         state.people = demo.people;
+        state.searchPeople = demo.people;
         state.rows = matchContacts(state.people, contacts);
-        state.manualIndex = 0;
-        state.manualQuery = "";
+        state.assignId = "";
+        state.assignQuery = "";
+        state.assignReplace = false;
         state.nameQuery = "";
         setStatus("معاينة المطابقة قبل الحفظ.");
         renderReview();
@@ -735,23 +729,29 @@
       setStatus("جاري تحميل الشجرة والجوالات...");
       reviewEl.innerHTML = "";
       try {
-        state.people = await loadPeople(branch);
+        var allPeople = await loadPeople("");
+        state.searchPeople = allPeople;
+        state.people = branch
+          ? allPeople.filter(function (person) {
+              return person.branch === branch;
+            })
+          : allPeople;
         state.rows = matchContacts(state.people, contacts);
-        state.manualIndex = 0;
-        state.manualQuery = "";
+        state.assignId = "";
+        state.assignQuery = "";
+        state.assignReplace = false;
         state.nameQuery = "";
         var missing = state.people.filter(function (person) {
           return !person.deceased && !person.phone;
         }).length;
-        setStatus("أشخاص بلا جوال في النطاق: " + missing + ". المطابقة فقط عند تطابق الاسم والأب. الأسماء الأخرى، ومنها أبو فلان، تُراجع يدويًا.");
+        setStatus("أشخاص بلا جوال في النطاق: " + missing + ". كل الأسماء ظاهرة. اضغط أضف، ثم ابحث عن الشخص وأضف الرقم له فقط.");
         renderReview();
       } catch (err) {
         setStatus(String((err && err.message) || err || "تعذر المطابقة"));
       }
     }
 
-    async function assignCurrent(button) {
-      var row = manualRows()[state.manualIndex];
+    async function assignRow(row, button) {
       if (!row || !row.person || !row.e164) {
         setStatus("اختر الشخص أولاً.");
         return;
@@ -761,36 +761,45 @@
         renderReview();
         return;
       }
-      button.disabled = true;
+      if (button) button.disabled = true;
+      var savedLabel = personLabel(row.person);
       if (demo && Array.isArray(demo.people)) {
         row.saved = true;
         row.checked = false;
         row.person.phone = row.e164;
-        row.note = "حُفظ يدويًا";
-        state.manualQuery = "";
-        setStatus("حُفظ رقم " + (row.contactName || row.e164) + ".");
+        row.note = "أُضيف الرقم فقط";
+        state.assignId = "";
+        state.assignQuery = "";
+        state.assignReplace = false;
+        state.assignOriginal = null;
+        state.nameQuery = "";
+        setStatus("أُضيف الرقم إلى " + savedLabel + ".");
         renderReview();
         return;
       }
       var sb = getClient();
       if (!sb || !getAdminToken()) {
-        button.disabled = false;
+        if (button) button.disabled = false;
         setStatus("سجّل دخول الإدارة أولاً.");
         return;
       }
       setStatus("جاري حفظ الرقم...");
       var result = await saveRow(sb, row);
       if (!result.ok) {
-        button.disabled = false;
+        if (button) button.disabled = false;
         setStatus(result.message || "تعذر الحفظ");
         return;
       }
       row.saved = true;
       row.checked = false;
       row.person.phone = row.e164;
-      row.note = "حُفظ يدويًا";
-      state.manualQuery = "";
-      setStatus("حُفظ الرقم.");
+      row.note = "أُضيف الرقم فقط";
+      state.assignId = "";
+      state.assignQuery = "";
+      state.assignReplace = false;
+      state.assignOriginal = null;
+      state.nameQuery = "";
+      setStatus("أُضيف الرقم إلى " + savedLabel + ".");
       renderReview();
     }
 
@@ -813,11 +822,17 @@
       for (var i = 0; i < chosen.length; i++) {
         setStatus("جاري الحفظ " + (i + 1) + " من " + chosen.length + "...");
         var result = await saveRow(sb, chosen[i]);
-        if (result.ok) ok += 1;
-        else failed.push((chosen[i].contactName || chosen[i].e164) + ": " + result.message);
+        if (result.ok) {
+          ok += 1;
+          chosen[i].saved = true;
+          chosen[i].checked = false;
+          chosen[i].person.phone = chosen[i].e164;
+          chosen[i].note = "أُضيف الرقم فقط";
+        } else failed.push((chosen[i].contactName || chosen[i].e164) + ": " + result.message);
       }
       button.disabled = false;
       setStatus("حُفظ " + ok + " رقم." + (failed.length ? " تعذر: " + failed.join(" | ") : ""));
+      renderReview();
     }
 
     function contactsFromExportText(text, fileName) {
@@ -964,9 +979,11 @@
 
     if (demo && Array.isArray(demo.people) && Array.isArray(demo.contacts)) {
       state.people = demo.people;
+      state.searchPeople = demo.people;
       state.rows = matchContacts(demo.people, demo.contacts);
-      state.manualIndex = 0;
-      state.manualQuery = "";
+      state.assignId = "";
+      state.assignQuery = "";
+      state.assignReplace = false;
       state.nameQuery = "";
       setStatus("معاينة المطابقة قبل الحفظ.");
       renderReview();

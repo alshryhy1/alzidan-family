@@ -93,3 +93,14 @@
   gap: 8px;
   margin: 8px 0;
 }
+
+.phone-bulk-add {
+  margin-top: 8px;
+}
+
+.phone-bulk-assign {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #f8fafc;
+}
