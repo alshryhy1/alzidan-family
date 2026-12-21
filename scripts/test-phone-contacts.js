@@ -85,6 +85,9 @@ assert(turkiMulfi.every(function (row) { return api.normalizeMemberPhoneE164(row
 assert(turkiMubarak.length === 2, "repeated forms of the same number are kept once, and the other number stays");
 assert(turkiMubarak[0].tel === "+966557000761" && turkiMubarak[1].tel === "+966555536173", "each distinct labeled number is read on its own");
 assert(twitter.length === 1 && twitter[0].tel === "+966535707791", "the same mobile written as home and mobile is kept once");
+const spacedLabel = api.extractContactsFromCsv('First Name,Last Name,Phone Numbers\nابو,ايهاب,"work: 0551112233; mobile: +966551112244"\n');
+assert(spacedLabel.length === 2, "a label after a semicolon is still read");
+assert(spacedLabel[0].tel === "+966551112233" && spacedLabel[1].tel === "+966551112244", "the mobile label is removed even when a space follows the semicolon");
 assert(macContacts[macContacts.length - 1].name === "", "a row without a person name stays unnamed");
 
 const partsOnly = api.extractContactsFromCsv("First Name,Last Name,Phone\nسعد,الزيدان,0559988776\n");

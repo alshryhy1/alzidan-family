@@ -170,6 +170,23 @@
     return out;
   }
 
+  function isSaudiMobile(e164) {
+    return /^\+9665\d{8}$/.test(String(e164 || ""));
+  }
+
+  function isCloseToFamily(people, contactName) {
+    var contactTokens = tokensOf(contactName);
+    if (!contactTokens.length) return false;
+    for (var i = 0; i < (people || []).length; i++) {
+      var person = people[i];
+      if (!person || person.deceased) continue;
+      var given = givenOf(leafOf(person.path));
+      var father = givenOf(fatherOf(person.path, person.parentName));
+      if (given && father && containsToken(contactTokens, given) && containsToken(contactTokens, father)) return true;
+    }
+    return false;
+  }
+
   function matchContacts(people, contacts) {
     var living = (people || []).filter(function (person) {
       return person && !person.deceased;
@@ -213,15 +230,21 @@
         rows.push(row);
         return;
       }
-      if (!e164) {
-        row.status = "bad_phone";
-        row.note = "الرقم غير صالح";
+      if (!e164 || !isSaudiMobile(e164)) {
+        row.status = "excluded";
+        row.note = "الرقم ليس جوالًا سعوديًا";
         rows.push(row);
         return;
       }
       if (!contactTokens.length) {
-        row.status = "none";
-        row.note = "لا يوجد اسم للمطابقة";
+        row.status = "excluded";
+        row.note = "لا يوجد اسم";
+        rows.push(row);
+        return;
+      }
+      if (!isCloseToFamily(living, name)) {
+        row.status = "excluded";
+        row.note = "الاسم ليس قريبًا من العائلة";
         rows.push(row);
         return;
       }
@@ -425,7 +448,7 @@
     card.setAttribute("data-phone-bulk", "1");
     card.innerHTML =
       '<div class="section-title" style="font-size:18px;margin-bottom:6px;">جوالات بلا رقم</div>' +
-      '<div class="hint">صدّر قروب واتساب بدون وسائط، أو استورد جهات الاتصال، أو الصق الاسم والجوال. المطابقة تتم فقط إذا ظهر اسم الشخص واسم أبيه. غير ذلك راجع الجهات واحدة واحدة واختر الشخص المناسب، حتى لو كان الاسم مثل أبو فهد. الجوال المحفوظ لا يتغير إلا إذا اخترت الاستبدال.</div>' +
+      '<div class="hint">صدّر قروب واتساب بدون وسائط، أو استورد جهات الاتصال، أو الصق الاسم والجوال. تظهر فقط الأسماء القريبة من العائلة، أي اسم الشخص واسم أبيه معًا، ومعها جوال سعودي صحيح. يمكن البحث بالاسم. الأرقام بلا اسم، والجوالات غير السعودية، والأسماء البعيدة تُستبعد. الجوال المحفوظ لا يتغير إلا إذا اخترت الاستبدال.</div>' +
       '<div class="phone-bulk-actions">' +
       '<label class="field"><span>نطاق المطابقة</span><select data-bulk-scope><option value="branch">الفرع المحدد أعلاه</option><option value="all">كل الفروع</option></select></label>' +
       '<button type="button" class="btn btn-primary btn-sm" data-bulk-whatsapp>تصدير قروب واتساب</button>' +
@@ -442,10 +465,23 @@
 
     var statusEl = card.querySelector("[data-bulk-status]");
     var reviewEl = card.querySelector("[data-bulk-review]");
-    var state = { rows: [], people: [], manualIndex: 0, manualQuery: "" };
+    var state = { rows: [], people: [], manualIndex: 0, manualQuery: "", nameQuery: "" };
+
+    function visibleRows() {
+      var query = tokensOf(state.nameQuery);
+      return state.rows.filter(function (row) {
+        if (row.status === "excluded" || row.status === "bad_phone" || row.status === "no_phone") return false;
+        if (!query.length) return true;
+        var nameTokens = tokensOf(row.contactName);
+        for (var i = 0; i < query.length; i++) {
+          if (!containsToken(nameTokens, query[i])) return false;
+        }
+        return true;
+      });
+    }
 
     function manualRows() {
-      return state.rows.filter(function (row) {
+      return visibleRows().filter(function (row) {
         return row.e164 && (row.status === "none" || row.status === "many") && !row.saved && !row.skipped;
       });
     }
@@ -484,20 +520,31 @@
         reviewEl.innerHTML = "";
         return;
       }
+      var shown = visibleRows();
       var queue = manualRows();
       if (state.manualIndex >= queue.length) state.manualIndex = Math.max(0, queue.length - 1);
-      var clearCount = rows.filter(function (row) {
+      var clearCount = shown.filter(function (row) {
         return row.status === "clear";
       }).length;
+      var excludedCount = rows.filter(function (row) {
+        return row.status === "excluded" || row.status === "bad_phone" || row.status === "no_phone";
+      }).length;
       var html =
-        '<div class="phone-bulk-summary">النتائج: ' +
-        rows.length +
+        '<div class="phone-bulk-summary">المعروض: ' +
+        shown.length +
         " — تطابق الاسم والأب: " +
         clearCount +
         " — للمراجعة اليدوية: " +
         queue.length +
-        "</div>";
+        " — مستبعد: " +
+        excludedCount +
+        "</div>" +
+        '<label class="field"><span>بحث بالاسم</span>' +
+        '<input type="search" data-bulk-name-search value="' +
+        escapeHtml(state.nameQuery) +
+        '" placeholder="اكتب اسم جهة الاتصال" /></label>';
       rows.forEach(function (row, index) {
+        if (shown.indexOf(row) < 0) return;
         if (row.status === "none" || row.status === "many") return;
         var personText = row.person ? personLabel(row.person) : "—";
         html += '<div class="phone-bulk-row" data-bulk-row="' + index + '">';
@@ -607,6 +654,20 @@
         saveChecked(saveBtn);
       });
 
+      var nameSearch = reviewEl.querySelector("[data-bulk-name-search]");
+      if (nameSearch) {
+        nameSearch.addEventListener("input", function () {
+          state.nameQuery = nameSearch.value;
+          state.manualIndex = 0;
+          renderReview();
+          var again = reviewEl.querySelector("[data-bulk-name-search]");
+          if (again) {
+            again.focus();
+            var end = again.value.length;
+            again.setSelectionRange(end, end);
+          }
+        });
+      }
       var search = reviewEl.querySelector("[data-bulk-search]");
       if (search) {
         search.addEventListener("input", function () {
@@ -680,6 +741,7 @@
         state.rows = matchContacts(state.people, contacts);
         state.manualIndex = 0;
         state.manualQuery = "";
+        state.nameQuery = "";
         setStatus("معاينة المطابقة قبل الحفظ.");
         renderReview();
         return;
@@ -697,10 +759,11 @@
         state.rows = matchContacts(state.people, contacts);
         state.manualIndex = 0;
         state.manualQuery = "";
+        state.nameQuery = "";
         var missing = state.people.filter(function (person) {
           return !person.deceased && !person.phone;
         }).length;
-        setStatus("أشخاص بلا جوال في النطاق: " + missing + ". المطابقة فقط عند تطابق الاسم والأب، والباقي يُراجع واحدًا واحدًا.");
+        setStatus("أشخاص بلا جوال في النطاق: " + missing + ". يظهر فقط الاسم القريب من العائلة مع جوال سعودي. الباقي مستبعد.");
         renderReview();
       } catch (err) {
         setStatus(String((err && err.message) || err || "تعذر المطابقة"));
@@ -924,6 +987,7 @@
       state.rows = matchContacts(demo.people, demo.contacts);
       state.manualIndex = 0;
       state.manualQuery = "";
+      state.nameQuery = "";
       setStatus("معاينة المطابقة قبل الحفظ.");
       renderReview();
     }
@@ -939,6 +1003,8 @@
     parsePaste: parsePaste,
     parseWhatsAppChat: parseWhatsAppChat,
     matchContacts: matchContacts,
+    isCloseToFamily: isCloseToFamily,
+    isSaudiMobile: isSaudiMobile,
     personLabel: personLabel,
     mount: mount,
   };

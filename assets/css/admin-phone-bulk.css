@@ -76,6 +76,7 @@
   border-top: 2px solid #d1d5db;
 }
 
+.phone-bulk input[type="search"],
 .phone-bulk-manual input[type="search"] {
   width: 100%;
   box-sizing: border-box;

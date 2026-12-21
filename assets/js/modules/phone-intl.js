@@ -371,6 +371,7 @@
 
   function stripPhoneLabel(piece) {
     return String(piece || "")
+      .trim()
       .replace(/^(?:home|mobile|work|unknown|cell|iphone|main|other|منزل|جوال|عمل)\s*:\s*/i, "")
       .trim();
   }
