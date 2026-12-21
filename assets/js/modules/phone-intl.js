@@ -212,7 +212,7 @@
     var m;
     while ((m = re.exec(card))) {
       var n = decodeVcfValue(m[1]).replace(/\s+/g, "");
-      if (n && /\d{7,}/.test(n)) tels.push(n);
+      if (n && digitsOnly(n).length >= 7) tels.push(n);
     }
     return tels;
   }
@@ -238,42 +238,185 @@
     return tels;
   }
 
-  function splitCsvRow(line) {
-    return String(line || "").match(/("([^"]|"")*"|[^,;\t]*)/g) || String(line || "").split(/,|;|\t/);
+  function csvDelimiter(text) {
+    var sample = String(text || "").split(/\r?\n/, 1)[0] || "";
+    var commas = (sample.match(/,/g) || []).length;
+    var semis = (sample.match(/;/g) || []).length;
+    var tabs = (sample.match(/\t/g) || []).length;
+    if (tabs > commas && tabs > semis) return "\t";
+    if (semis > commas) return ";";
+    return ",";
+  }
+
+  function parseCsv(text) {
+    var source = String(text || "").replace(/^\uFEFF/, "");
+    var delimiter = csvDelimiter(source);
+    var rows = [];
+    var row = [];
+    var cell = "";
+    var inQuotes = false;
+    for (var i = 0; i < source.length; i++) {
+      var ch = source.charAt(i);
+      if (inQuotes) {
+        if (ch === '"') {
+          if (source.charAt(i + 1) === '"') {
+            cell += '"';
+            i += 1;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          cell += ch;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inQuotes = true;
+        continue;
+      }
+      if (ch === delimiter) {
+        row.push(cell);
+        cell = "";
+        continue;
+      }
+      if (ch === "\r") continue;
+      if (ch === "\n") {
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = "";
+        continue;
+      }
+      cell += ch;
+    }
+    if (cell.length || row.length) {
+      row.push(cell);
+      rows.push(row);
+    }
+    return rows;
   }
 
   function csvCell(cols, index) {
     return String(cols[index] || "")
-      .replace(/^"|"$/g, "")
-      .replace(/""/g, '"')
+      .replace(/\s+/g, " ")
       .trim();
   }
 
-  function extractContactsFromCsv(text) {
-    var lines = String(text || "").split(/\r?\n/).filter(Boolean);
-    if (lines.length < 2) return [];
-    var header = splitCsvRow(lines[0]).map(function (h) {
-      return csvCell([h], 0).toLowerCase();
-    });
-    var phoneIdx = [];
-    var nameIdx = [];
-    for (var i = 0; i < header.length; i++) {
-      if (/phone|mobile|tel|جوال|هاتف|موبايل/.test(header[i])) phoneIdx.push(i);
-      if (/name|first|last|اسم|الاسم/.test(header[i]) && !/phone|جوال|هاتف/.test(header[i])) nameIdx.push(i);
+  function headerKey(value) {
+    return String(value || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function isPhoneHeader(header) {
+    return /phone|mobile|tel|جوال|هاتف|موبايل/.test(header);
+  }
+
+  function isDisplayNameHeader(header) {
+    return (
+      header === "الاسم" ||
+      header === "اسم" ||
+      header === "name" ||
+      header === "full name" ||
+      header === "display name" ||
+      header === "fn"
+    );
+  }
+
+  function namePartRole(header) {
+    if (
+      header === "first name" ||
+      header === "given name" ||
+      header === "first" ||
+      header === "given" ||
+      header === "الاسم الأول" ||
+      header === "الاسم الاول"
+    ) {
+      return "first";
     }
+    if (header === "middle name" || header === "middle" || header === "الاسم الأوسط" || header === "الاسم الاوسط") {
+      return "middle";
+    }
+    if (
+      header === "last name" ||
+      header === "family name" ||
+      header === "surname" ||
+      header === "last" ||
+      header === "family" ||
+      header === "اسم العائلة" ||
+      header === "اسم العايلة"
+    ) {
+      return "last";
+    }
+    return "";
+  }
+
+  function contactNameFromRow(cols, displayIdx, partIdx, fallbackIdx) {
+    var display = displayIdx >= 0 ? csvCell(cols, displayIdx) : "";
+    if (display) return display;
+    var parts = [];
+    for (var i = 0; i < partIdx.length; i++) {
+      var bit = csvCell(cols, partIdx[i]);
+      if (bit && parts.indexOf(bit) < 0) parts.push(bit);
+    }
+    if (parts.length) return parts.join(" ");
+    var fallback = [];
+    for (var f = 0; f < fallbackIdx.length; f++) {
+      var piece = csvCell(cols, fallbackIdx[f]);
+      if (piece && fallback.indexOf(piece) < 0) fallback.push(piece);
+    }
+    return fallback.join(" ");
+  }
+
+  function phonesFromCell(cell) {
+    var raw = String(cell || "").trim();
+    if (!raw) return [];
+    var chunks = raw.split(/[\n\r]+/);
+    var phones = [];
+    for (var i = 0; i < chunks.length; i++) {
+      var piece = String(chunks[i] || "").trim();
+      if (piece && digitsOnly(piece).length >= 7) phones.push(piece);
+    }
+    if (!phones.length && digitsOnly(raw).length >= 7) phones.push(raw);
+    return phones;
+  }
+
+  function extractContactsFromCsv(text) {
+    var rows = parseCsv(text);
+    if (rows.length < 2) return [];
+    var header = rows[0].map(headerKey);
+    var phoneIdx = [];
+    var displayIdx = -1;
+    var partByRole = { first: -1, middle: -1, last: -1 };
+    var fallbackIdx = [];
+    for (var i = 0; i < header.length; i++) {
+      if (isPhoneHeader(header[i])) {
+        phoneIdx.push(i);
+        continue;
+      }
+      if (displayIdx < 0 && isDisplayNameHeader(header[i])) {
+        displayIdx = i;
+        continue;
+      }
+      var role = namePartRole(header[i]);
+      if (role && partByRole[role] < 0) {
+        partByRole[role] = i;
+        continue;
+      }
+      if (/name|first|last|اسم|الاسم/.test(header[i])) fallbackIdx.push(i);
+    }
+    var partIdx = [partByRole.first, partByRole.middle, partByRole.last].filter(function (idx) {
+      return idx >= 0;
+    });
     if (!phoneIdx.length) return [];
     var out = [];
-    for (var r = 1; r < Math.min(lines.length, 400); r++) {
-      var cols = splitCsvRow(lines[r]);
-      var nameParts = [];
-      for (var n = 0; n < nameIdx.length; n++) {
-        var bit = csvCell(cols, nameIdx[n]);
-        if (bit) nameParts.push(bit);
-      }
-      var name = nameParts.join(" ").replace(/\s+/g, " ").trim();
+    for (var r = 1; r < rows.length; r++) {
+      var cols = rows[r];
+      var name = contactNameFromRow(cols, displayIdx, partIdx, fallbackIdx);
       for (var p = 0; p < phoneIdx.length; p++) {
-        var cell = csvCell(cols, phoneIdx[p]);
-        if (cell && /\d{7,}/.test(cell)) out.push({ name: name, tel: cell });
+        var phones = phonesFromCell(cols[phoneIdx[p]]);
+        for (var n = 0; n < phones.length; n++) out.push({ name: name, tel: phones[n] });
       }
     }
     return out;

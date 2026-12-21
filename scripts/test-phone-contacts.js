@@ -52,6 +52,31 @@ const csvContacts = api.extractContactsFromCsv(csv);
 assert(csvContacts.length === 2, "CSV yields two contacts");
 assert(csvContacts[0].name === "خالد" && csvContacts[0].tel === "0551234567", "CSV name stays with the phone");
 
+const macCsv = [
+  '"الاسم","الاسم الأول","الاسم الأوسط","اسم العائلة","المنظمة","رقم الهاتف"',
+  '"ابراهيم المقبل","ابراهيم","","المقبل","","0543901441"',
+  '"أم هيثم","أم هيثم","","","","٠٥٠ ١٦١٢ ٣٥٣"',
+  '"أبو أحمد","أبو أحمد","","","","+966 50 242 3926\n050 242 3926"',
+  '"","","","","ورشة الفان","0550823856"',
+].join("\n");
+const macContacts = api.extractContactsFromCsv(macCsv);
+assert(macContacts[0].name === "ابراهيم المقبل", "Mac display name is not joined again with first and last name");
+assert(macContacts[1].name === "أم هيثم", "Arabic-digit phone keeps the contact name once");
+assert(api.digitsOnly(macContacts[1].tel) === "0501612353", "Arabic-digit phone is read from the CSV");
+assert(
+  macContacts.filter(function (row) { return row.name === "أبو أحمد"; }).length === 2,
+  "two numbers in one contacts cell stay separate before phone dedupe"
+);
+assert(macContacts[macContacts.length - 1].name === "", "a row without a person name stays unnamed");
+
+const partsOnly = api.extractContactsFromCsv("First Name,Last Name,Phone\nسعد,الزيدان,0559988776\n");
+assert(partsOnly.length === 1 && partsOnly[0].name === "سعد الزيدان", "first and last name are joined when no display name exists");
+
+const manyRows = ["الاسم,رقم الهاتف"];
+for (var i = 0; i < 450; i++) manyRows.push("شخص " + i + ",055000" + String(1000 + i).slice(-4));
+const manyContacts = api.extractContactsFromCsv(manyRows.join("\n"));
+assert(manyContacts.length === 450, "a contacts export longer than 400 rows is read in full");
+
 const unique = api.uniqueContacts([
   { name: "أحمد", tel: "+966551112233" },
   { name: "أحمد مكرر", tel: "0551112233" },
