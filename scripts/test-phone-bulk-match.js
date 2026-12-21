@@ -92,11 +92,11 @@ const rows = api.matchContacts(people, [
 ]);
 
 assert(rows[0].status === "clear" && rows[0].person.rowId === 1 && rows[0].checked, "name and father make a clear match");
-assert(rows[1].status === "excluded" && !rows[1].person && !rows[1].checked, "first name alone is not suggested");
+assert(rows[1].status === "none" && !rows[1].person && !rows[1].checked, "first name alone stays for manual review");
 assert(rows[2].status === "has_phone" && !rows[2].checked, "existing phone is not replaced");
-assert(rows[3].status === "excluded", "deceased person is not matched");
-assert(rows[4].status === "excluded", "unknown contact stays unmatched");
-assert(rows[5].status === "excluded" && !rows[5].person, "a kunya such as Abu Fahd does not match a person named Fahd");
+assert(rows[3].status === "none", "deceased person is not matched");
+assert(rows[4].status === "none", "unknown contact stays unmatched");
+assert(rows[5].status === "none" && !rows[5].person, "a kunya such as Abu Fahd stays for manual review and is not matched to Fahd");
 assert(rows[6].status === "clear" && rows[6].person.rowId === 5 && rows[6].checked, "Fahd son of Ali matches only when both names are present");
 
 const filtered = api.matchContacts(people, [
@@ -107,11 +107,10 @@ const filtered = api.matchContacts(people, [
   { name: "ابشر", tel: "920020405" },
 ]);
 assert(filtered[0].status === "clear", "a family name with a Saudi mobile stays");
-assert(filtered[1].status === "excluded", "a name that does not include the person and father is excluded");
+assert(filtered[1].status === "none" && !filtered[1].person, "a kunya with a Saudi mobile stays for manual review");
 assert(filtered[2].status === "excluded", "a Saudi mobile without a name is excluded");
 assert(filtered[3].status === "excluded", "a non-Saudi mobile is excluded");
 assert(filtered[4].status === "excluded", "a service number is excluded");
-assert(api.isCloseToFamily(people, "فهد علي") === true, "person and father together count as close to the family");
 assert(api.isSaudiMobile("+966500000006") === true, "Saudi mobile is accepted");
 assert(api.isSaudiMobile("+963946423925") === false, "non-Saudi mobile is rejected");
 

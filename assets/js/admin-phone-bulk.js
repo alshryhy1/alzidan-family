@@ -174,19 +174,6 @@
     return /^\+9665\d{8}$/.test(String(e164 || ""));
   }
 
-  function isCloseToFamily(people, contactName) {
-    var contactTokens = tokensOf(contactName);
-    if (!contactTokens.length) return false;
-    for (var i = 0; i < (people || []).length; i++) {
-      var person = people[i];
-      if (!person || person.deceased) continue;
-      var given = givenOf(leafOf(person.path));
-      var father = givenOf(fatherOf(person.path, person.parentName));
-      if (given && father && containsToken(contactTokens, given) && containsToken(contactTokens, father)) return true;
-    }
-    return false;
-  }
-
   function matchContacts(people, contacts) {
     var living = (people || []).filter(function (person) {
       return person && !person.deceased;
@@ -242,13 +229,6 @@
         rows.push(row);
         return;
       }
-      if (!isCloseToFamily(living, name)) {
-        row.status = "excluded";
-        row.note = "الاسم ليس قريبًا من العائلة";
-        rows.push(row);
-        return;
-      }
-
       var pool = candidatesFor(contactTokens, "father");
 
       if (pool.length === 1) {
@@ -448,7 +428,7 @@
     card.setAttribute("data-phone-bulk", "1");
     card.innerHTML =
       '<div class="section-title" style="font-size:18px;margin-bottom:6px;">جوالات بلا رقم</div>' +
-      '<div class="hint">صدّر قروب واتساب بدون وسائط، أو استورد جهات الاتصال، أو الصق الاسم والجوال. تظهر فقط الأسماء القريبة من العائلة، أي اسم الشخص واسم أبيه معًا، ومعها جوال سعودي صحيح. يمكن البحث بالاسم. الأرقام بلا اسم، والجوالات غير السعودية، والأسماء البعيدة تُستبعد. الجوال المحفوظ لا يتغير إلا إذا اخترت الاستبدال.</div>' +
+      '<div class="hint">صدّر قروب واتساب بدون وسائط، أو استورد جهات الاتصال، أو الصق الاسم والجوال. المطابقة التلقائية فقط إذا ظهر اسم الشخص واسم أبيه. الاسم المحفوظ بأبو فلان أو بغير الاسم الكامل يبقى للمراجعة اليدوية، حتى تختار الشخص الذي تعرفه. يظهر الجوال السعودي الذي له اسم. الرقم بلا اسم والجوال غير السعودي يُستبعدان. يمكن البحث بالاسم. الجوال المحفوظ لا يتغير إلا إذا اخترت الاستبدال.</div>' +
       '<div class="phone-bulk-actions">' +
       '<label class="field"><span>نطاق المطابقة</span><select data-bulk-scope><option value="branch">الفرع المحدد أعلاه</option><option value="all">كل الفروع</option></select></label>' +
       '<button type="button" class="btn btn-primary btn-sm" data-bulk-whatsapp>تصدير قروب واتساب</button>' +
@@ -763,7 +743,7 @@
         var missing = state.people.filter(function (person) {
           return !person.deceased && !person.phone;
         }).length;
-        setStatus("أشخاص بلا جوال في النطاق: " + missing + ". يظهر فقط الاسم القريب من العائلة مع جوال سعودي. الباقي مستبعد.");
+        setStatus("أشخاص بلا جوال في النطاق: " + missing + ". المطابقة فقط عند تطابق الاسم والأب. الأسماء الأخرى، ومنها أبو فلان، تُراجع يدويًا.");
         renderReview();
       } catch (err) {
         setStatus(String((err && err.message) || err || "تعذر المطابقة"));
@@ -1003,7 +983,6 @@
     parsePaste: parsePaste,
     parseWhatsAppChat: parseWhatsAppChat,
     matchContacts: matchContacts,
-    isCloseToFamily: isCloseToFamily,
     isSaudiMobile: isSaudiMobile,
     personLabel: personLabel,
     mount: mount,
