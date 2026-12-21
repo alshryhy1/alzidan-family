@@ -50,7 +50,7 @@ assert(contacts[2].tel === "0559988776", "item1.TEL is read");
 const csv = "الاسم,الجوال\nخالد,0551234567\nنورة,0507654321\n";
 const csvContacts = api.extractContactsFromCsv(csv);
 assert(csvContacts.length === 2, "CSV yields two contacts");
-assert(csvContacts[0].name === "خالد" && csvContacts[0].tel === "0551234567", "CSV name stays with the phone");
+assert(csvContacts[0].name === "خالد" && csvContacts[0].tel === "+966551234567", "CSV name stays with the phone");
 
 const macCsv = [
   '"الاسم","الاسم الأول","الاسم الأوسط","اسم العائلة","المنظمة","رقم الهاتف"',
@@ -62,11 +62,29 @@ const macCsv = [
 const macContacts = api.extractContactsFromCsv(macCsv);
 assert(macContacts[0].name === "ابراهيم المقبل", "Mac display name is not joined again with first and last name");
 assert(macContacts[1].name === "أم هيثم", "Arabic-digit phone keeps the contact name once");
-assert(api.digitsOnly(macContacts[1].tel) === "0501612353", "Arabic-digit phone is read from the CSV");
+assert(macContacts[1].tel === "+966501612353", "Arabic-digit phone is read from the CSV");
 assert(
-  macContacts.filter(function (row) { return row.name === "أبو أحمد"; }).length === 2,
-  "two numbers in one contacts cell stay separate before phone dedupe"
+  macContacts.filter(function (row) { return row.name === "أبو أحمد"; }).length === 1,
+  "the same number written twice in one contacts cell is kept once"
 );
+assert(macContacts.filter(function (row) { return row.name === "أبو أحمد"; })[0].tel === "+966502423926", "the kept number is shown as +966");
+
+const labeledCsv = [
+  "First Name,Last Name,Phone Numbers",
+  "تركي,ملفي,\"home: 053 739 6169; mobile: (0)506176357\"",
+  "تركي,مبارك,\"work: 0557000761; work: +966555536173; home: +966557000761\"",
+  "تويتر,,\"home: 053 570 7791; mobile: +966535707791\"",
+].join("\n");
+const labeled = api.extractContactsFromCsv(labeledCsv);
+const turkiMulfi = labeled.filter(function (row) { return row.name === "تركي ملفي"; });
+const turkiMubarak = labeled.filter(function (row) { return row.name === "تركي مبارك"; });
+const twitter = labeled.filter(function (row) { return row.name === "تويتر"; });
+assert(turkiMulfi.length === 2, "a cell with two different numbers yields two contacts");
+assert(turkiMulfi[0].tel === "+966537396169" && turkiMulfi[1].tel === "+966506176357", "labeled home and mobile numbers become valid +966 phones");
+assert(turkiMulfi.every(function (row) { return api.normalizeMemberPhoneE164(row.tel); }), "both split numbers pass phone validation");
+assert(turkiMubarak.length === 2, "repeated forms of the same number are kept once, and the other number stays");
+assert(turkiMubarak[0].tel === "+966557000761" && turkiMubarak[1].tel === "+966555536173", "each distinct labeled number is read on its own");
+assert(twitter.length === 1 && twitter[0].tel === "+966535707791", "the same mobile written as home and mobile is kept once");
 assert(macContacts[macContacts.length - 1].name === "", "a row without a person name stays unnamed");
 
 const partsOnly = api.extractContactsFromCsv("First Name,Last Name,Phone\nسعد,الزيدان,0559988776\n");

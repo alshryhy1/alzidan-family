@@ -369,16 +369,27 @@
     return fallback.join(" ");
   }
 
+  function stripPhoneLabel(piece) {
+    return String(piece || "")
+      .replace(/^(?:home|mobile|work|unknown|cell|iphone|main|other|منزل|جوال|عمل)\s*:\s*/i, "")
+      .trim();
+  }
+
   function phonesFromCell(cell) {
     var raw = String(cell || "").trim();
     if (!raw) return [];
-    var chunks = raw.split(/[\n\r]+/);
+    var chunks = raw.split(/[\n\r;]+/);
     var phones = [];
+    var seen = {};
     for (var i = 0; i < chunks.length; i++) {
-      var piece = String(chunks[i] || "").trim();
-      if (piece && digitsOnly(piece).length >= 7) phones.push(piece);
+      var piece = stripPhoneLabel(chunks[i]);
+      if (!piece || digitsOnly(piece).length < 7) continue;
+      var e164 = normalizeMemberPhoneE164(piece);
+      var key = e164 || digitsOnly(piece);
+      if (!key || seen[key]) continue;
+      seen[key] = 1;
+      phones.push(e164 || piece);
     }
-    if (!phones.length && digitsOnly(raw).length >= 7) phones.push(raw);
     return phones;
   }
 
