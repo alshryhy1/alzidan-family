@@ -70,6 +70,15 @@ const people = [
     deceased: true,
     phone: "",
   },
+  {
+    rowId: 5,
+    personId: "p5",
+    path: "زيدان/علي/فهد",
+    parentName: "زيدان/علي",
+    branch: "زيدان",
+    deceased: false,
+    phone: "",
+  },
 ];
 
 const rows = api.matchContacts(people, [
@@ -78,13 +87,17 @@ const rows = api.matchContacts(people, [
   { name: "سعد بن خميس", tel: "0500000002" },
   { name: "فهد بن خميس", tel: "0500000003" },
   { name: "شخص غير موجود", tel: "0500000004" },
+  { name: "ابو فهد", tel: "0500000005" },
+  { name: "فهد بن علي", tel: "0500000006" },
 ]);
 
 assert(rows[0].status === "clear" && rows[0].person.rowId === 1 && rows[0].checked, "name and father make a clear match");
-assert(rows[1].status === "many" && rows[1].candidates.length === 2 && !rows[1].checked, "first name alone stays for review when repeated");
+assert(rows[1].status === "none" && !rows[1].person && !rows[1].checked, "first name alone is not suggested");
 assert(rows[2].status === "has_phone" && !rows[2].checked, "existing phone is not replaced");
 assert(rows[3].status === "none", "deceased person is not matched");
 assert(rows[4].status === "none", "unknown contact stays unmatched");
+assert(rows[5].status === "none" && !rows[5].person, "a kunya such as Abu Fahd does not match a person named Fahd");
+assert(rows[6].status === "clear" && rows[6].person.rowId === 5 && rows[6].checked, "Fahd son of Ali matches only when both names are present");
 
 const pasted = api.parsePaste("أحمد بن خميس ٠٥٥١١١٢٢٣٣\nسعد, 0500000002");
 assert(pasted.length === 2, "paste reads two lines");

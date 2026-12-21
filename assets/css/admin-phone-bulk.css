@@ -69,3 +69,26 @@
 .phone-bulk [data-bulk-save] {
   margin-top: 12px;
 }
+
+.phone-bulk-manual {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 2px solid #d1d5db;
+}
+
+.phone-bulk-manual input[type="search"] {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+
+.phone-bulk-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
